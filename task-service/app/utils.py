@@ -1,0 +1,51 @@
+# task-service/app/utils.py
+import requests
+from fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from pymongo import MongoClient
+import os
+
+# MongoDB connection
+client = MongoClient("mongodb://mongodb:27017/")
+db = client["todo_app"]
+tasks_collection = db["tasks"]
+
+# Auth service URL
+AUTH_SERVICE_URL = os.getenv("AUTH_SERVICE_URL", "http://auth-service:8001")
+DOCUMENT_SERVICE_URL = os.getenv("DOCUMENT_SERVICE_URL", "http://document-service:8003")
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token")
+
+async def get_current_user_id(token: str = Depends(oauth2_scheme)):
+    try:
+        # Call auth service to validate token and get user_id
+        response = requests.get(
+            f"{AUTH_SERVICE_URL}/api/auth/users/me",
+            headers={"Authorization": f"Bearer {token}"}
+        )
+        response.raise_for_status()
+        user_data = response.json()
+        return user_data["id"]
+    except requests.exceptions.RequestException:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+async def check_permission(user_id: str, action: str, resource: str):
+    try:
+        # Call auth service to check permission
+        response = requests.post(
+            f"{AUTH_SERVICE_URL}/api/auth/check-permission",
+            json={
+                "user_id": user_id,
+                "action": action,
+                "resource": resource
+            }
+        )
+        response.raise_for_status()
+        result = response.json()
+        return result["has_permission"]
+    except requests.exceptions.RequestException:
+        return False
